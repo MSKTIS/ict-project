@@ -4,12 +4,13 @@ from mysql.connector import pooling
 # コネクションプール
 pool = pooling.MySQLConnectionPool(
     pool_name="ict_pool",
-    pool_size=5,
-    host="リンク",
-    port=3333,
-    user="ユーザーネーム",
+    pool_size=10,
+    host="DBサーバーのプライベートIP",
+    port=3306,
+    user="ict_user",
     password="パスワード",
-    database="データベース名",
+    database="ict_project",
+    charset="utf8mb4",
 )
 
 
