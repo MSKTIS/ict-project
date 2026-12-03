@@ -5,7 +5,7 @@
 - MySQL
 - python
 
-##　使用Pythonライブラリ
+## 使用Pythonライブラリ
 - Flask
 - Gunicorn
 - mysql-connector-python
