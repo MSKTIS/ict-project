@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% set active_menu = "register" %}
+{% block title %}商品新規登録 - 備品管理システム{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h1 class="page-title">商品新規登録</h1>
+</div>
+
+<!-- 商品新規登録フォームカード（図 SC-03A 準拠） -->
+<div class="card-box">
+  <!-- ※バックエンド連携時はFlask POST /products/new へ送信 -->
+  <form id="registerProductForm" action="{{ url_for('register') }}" method="post" data-preview-mode="false" novalidate>
+    <div class="form-grid-2col">
+      <div>
+        <label for="regControlNumber" class="form-label">管理番号</label>
+        <input type="text" id="regControlNumber" name="control_number" class="form-control" placeholder="ST-0101">
+        <div id="errControlNumber" class="field-error-text"></div>
+      </div>
+
+      <div>
+        <label for="regMaker" class="form-label">メーカー</label>
+        <input type="text" id="regMaker" name="maker" class="form-control" placeholder="A社">
+        <div id="errMaker" class="field-error-text"></div>
+      </div>
+
+      <div>
+        <label for="regProductName" class="form-label">商品名（必須）</label>
+        <input type="text" id="regProductName" name="name" class="form-control" placeholder="ボールペン" required>
+        <div id="errProductName" class="field-error-text"></div>
+      </div>
+
+      <div>
+        <label for="regProductCode" class="form-label">製品番号</label>
+        <input type="text" id="regProductCode" name="product_code" class="form-control" placeholder="BP-001">
+        <div id="errProductCode" class="field-error-text"></div>
+      </div>
+
+      <div>
+        <label for="regCategory" class="form-label">カテゴリー（必須）</label>
+        <select id="regCategory" name="category" class="form-control" required>
+          <option value="">カテゴリーを選択</option>
+          <option value="文房具">文房具</option>
+          <option value="事務用品">事務用品</option>
+          <option value="PC周辺機器">PC周辺機器</option>
+          <option value="消耗品">消耗品</option>
+        </select>
+        <div id="errCategory" class="field-error-text"></div>
+      </div>
+
+      <div>
+        <label for="regUnitPrice" class="form-label">単価（必須）</label>
+        <input type="number" id="regUnitPrice" name="unit_price" class="form-control" placeholder="120" min="0" step="1"
+          required>
+        <div id="errUnitPrice" class="field-error-text"></div>
+      </div>
+
+      <div>
+        <label for="regStock" class="form-label">在庫数（必須）</label>
+        <input type="number" id="regStock" name="stock" class="form-control" placeholder="20" min="0" step="1" required>
+        <div id="errStock" class="field-error-text"></div>
+      </div>
+
+      <div>
+        <label for="regWarningStock" class="form-label">警告数量</label>
+        <input type="number" id="regWarningStock" name="warning_stock" class="form-control" value="5" min="0" step="1">
+        <div id="errWarningStock" class="field-error-text"></div>
+      </div>
+    </div>
+
+    <div class="form-footer-right" style="margin-top: 24px;">
+      <button type="submit" class="btn btn-primary">登録</button>
+      <button type="button" id="clearRegisterBtn" class="btn btn-outline">クリア</button>
+      <a href="{{ url_for('inventory') }}" class="btn btn-outline">戻る</a>
+    </div>
+  </form>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/register.js') }}"></script>
+{% endblock %}

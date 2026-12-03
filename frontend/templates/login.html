@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ログイン - 備品管理システム</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+  <div class="login-page">
+    <h1 class="login-system-title">備品管理システム</h1>
+
+    <div class="login-card">
+      <h2 class="login-card-title">ログイン</h2>
+
+      <!-- 認証失敗時のエラー表示（図 SC-01B 準拠） -->
+      <div id="loginErrorAlert" class="alert-box alert-error {% if error_message %}show{% endif %}" role="alert">
+        {{ error_message or 'メールアドレスまたはパスワードが正しくありません。' }}
+      </div>
+
+      <!-- ※バックエンド連携時はFlaskの /login エンドポイントへPOST送信 -->
+      <form id="loginForm" action="{{ url_for('login') }}" method="post" data-preview-mode="false" novalidate>
+        <div class="login-form-group">
+          <label for="loginEmail" class="form-label">メールアドレス</label>
+          <input type="email" id="loginEmail" name="email" class="form-control" placeholder="user@example.com" required>
+          <div id="loginEmailError" class="field-error-text"></div>
+        </div>
+
+        <div class="login-form-group">
+          <label for="loginPassword" class="form-label">パスワード</label>
+          <div class="password-input-wrap">
+            <input type="password" id="loginPassword" name="password" class="form-control" placeholder="••••••••"
+              required>
+            <button type="button" id="togglePasswordBtn" class="password-toggle-btn">表示</button>
+          </div>
+          <div id="loginPasswordError" class="field-error-text"></div>
+        </div>
+
+        <div class="login-submit-wrap">
+          <button type="submit" class="btn btn-primary">ログイン</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/login.js') }}"></script>
+</body>
+
+</html>

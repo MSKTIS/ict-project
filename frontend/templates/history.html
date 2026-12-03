@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% set active_menu = "history" %}
+{% block title %}履歴 - 備品管理システム{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h1 class="page-title">履歴</h1>
+</div>
+
+<!-- 検索条件エリア（図 SC-05A 準拠） -->
+<section class="search-box" aria-label="履歴検索">
+  <form id="historySearchForm">
+    <div class="search-grid">
+      <div>
+        <label for="histProductCode" class="form-label">製品番号</label>
+        <input type="text" id="histProductCode" class="form-control" placeholder="製品番号を入力">
+      </div>
+      <div>
+        <label for="histMaker" class="form-label">メーカー</label>
+        <select id="histMaker" class="form-control">
+          <option value="">すべて</option>
+        </select>
+      </div>
+      <div>
+        <label for="histCategory" class="form-label">カテゴリー</label>
+        <select id="histCategory" class="form-control">
+          <option value="">すべて</option>
+        </select>
+      </div>
+      <div></div>
+
+      <div>
+        <label for="histProductName" class="form-label">商品名</label>
+        <input type="text" id="histProductName" class="form-control" placeholder="商品名を入力">
+      </div>
+      <div>
+        <label for="histActionType" class="form-label">操作種別</label>
+        <select id="histActionType" class="form-control">
+          <option value="">すべて</option>
+          <option value="入庫">入庫</option>
+          <option value="出庫">出庫</option>
+          <option value="商品登録">商品登録</option>
+          <option value="編集">編集</option>
+          <option value="削除">削除</option>
+          <option value="復元">復元</option>
+          <option value="完全削除">完全削除</option>
+        </select>
+      </div>
+      <div></div>
+      <div class="search-actions">
+        <button type="submit" class="btn btn-primary">検索</button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<!-- 0件・取得失敗通知欄（図 SC-05C 準拠） -->
+<div id="historyAlert" class="alert-box alert-error" role="alert"></div>
+
+<!-- 統合履歴テーブル（30件／ページ固定） -->
+<div class="table-wrapper">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th style="width: 15%;">日時</th>
+        <th style="width: 12%;">管理番号</th>
+        <th style="width: 17%;">商品名</th>
+        <th style="width: 11%;">操作</th>
+        <th style="width: 9%;">数量</th>
+        <th style="width: 12%;">変更前</th>
+        <th style="width: 12%;">変更後</th>
+        <th style="width: 12%;">実行者</th>
+      </tr>
+    </thead>
+    <tbody id="historyTableBody"></tbody>
+  </table>
+</div>
+
+<nav id="historyPagination" class="pagination" aria-label="履歴ページ切替"></nav>
+
+<!-- 行選択時の変更前後詳細モーダル -->
+<div id="historyDetailModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h2 class="modal-title">履歴詳細</h2>
+      <button type="button" id="closeHistoryDetailBtn" class="modal-close-btn" aria-label="閉じる">&times;</button>
+    </div>
+    <div class="modal-body">
+      <table class="detail-table">
+        <tbody>
+          <tr>
+            <th>日時</th>
+            <td id="histDetailDatetime"></td>
+          </tr>
+          <tr>
+            <th>管理番号</th>
+            <td id="histDetailControlNumber"></td>
+          </tr>
+          <tr>
+            <th>製品番号</th>
+            <td id="histDetailProductCode"></td>
+          </tr>
+          <tr>
+            <th>メーカー</th>
+            <td id="histDetailMaker"></td>
+          </tr>
+          <tr>
+            <th>カテゴリー</th>
+            <td id="histDetailCategory"></td>
+          </tr>
+          <tr>
+            <th>商品名</th>
+            <td id="histDetailName"></td>
+          </tr>
+          <tr>
+            <th>操作種別</th>
+            <td id="histDetailAction"></td>
+          </tr>
+          <tr>
+            <th>数量</th>
+            <td id="histDetailQuantity"></td>
+          </tr>
+          <tr>
+            <th>変更前 → 変更後</th>
+            <td id="histDetailBeforeAfter"></td>
+          </tr>
+          <tr>
+            <th>実行者</th>
+            <td id="histDetailActor"></td>
+          </tr>
+          <tr>
+            <th>詳細内容</th>
+            <td id="histDetailNote"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="modal-footer">
+      <button type="button" id="closeHistoryDetailFooterBtn" class="btn btn-outline">閉じる</button>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/history.js') }}"></script>
+{% endblock %}

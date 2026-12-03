@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% set active_menu = "inventory" %}
+{% block title %}商品詳細・入出庫 - 備品管理システム{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h1 class="page-title">商品詳細・入出庫</h1>
+</div>
+
+<div class="detail-layout">
+  <!-- 左カラム：商品情報表示・編集（図 SC-04A 準拠） -->
+  <div>
+    <div class="card-box" style="margin-bottom: 0;">
+      <h2 class="section-heading">商品情報</h2>
+
+      <!-- 閲覧モードテーブル -->
+      <table id="productViewTable" class="detail-table">
+        <tbody>
+          <tr>
+            <th>管理番号</th>
+            <td id="viewControlNumber">ST-0001</td>
+          </tr>
+          <tr>
+            <th>メーカー</th>
+            <td id="viewMaker">A社</td>
+          </tr>
+          <tr>
+            <th>商品名</th>
+            <td id="viewName">ボールペン</td>
+          </tr>
+          <tr>
+            <th>製品番号</th>
+            <td id="viewProductCode">BP-001</td>
+          </tr>
+          <tr>
+            <th>カテゴリー</th>
+            <td id="viewCategory">文房具</td>
+          </tr>
+          <tr>
+            <th>単価</th>
+            <td id="viewUnitPrice">120円</td>
+          </tr>
+          <tr>
+            <th>在庫数</th>
+            <td id="viewStock">120</td>
+          </tr>
+          <tr>
+            <th>警告数量</th>
+            <td id="viewWarningStock">5</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- 編集モードフォーム（管理者のみ） -->
+      <form id="productEditForm" style="display: none;" novalidate>
+        <table class="detail-table">
+          <tbody>
+            <tr>
+              <th>管理番号</th>
+              <td><input type="text" id="editControlNumber" class="form-control" readonly></td>
+            </tr>
+            <tr>
+              <th>メーカー</th>
+              <td><input type="text" id="editMaker" class="form-control"></td>
+            </tr>
+            <tr>
+              <th>商品名（必須）</th>
+              <td>
+                <input type="text" id="editName" class="form-control">
+                <div id="errEditName" class="field-error-text"></div>
+              </td>
+            </tr>
+            <tr>
+              <th>製品番号</th>
+              <td><input type="text" id="editProductCode" class="form-control"></td>
+            </tr>
+            <tr>
+              <th>カテゴリー（必須）</th>
+              <td>
+                <select id="editCategory" class="form-control">
+                  <option value="">カテゴリーを選択</option>
+                  <option value="文房具">文房具</option>
+                  <option value="事務用品">事務用品</option>
+                  <option value="PC周辺機器">PC周辺機器</option>
+                  <option value="消耗品">消耗品</option>
+                </select>
+                <div id="errEditCategory" class="field-error-text"></div>
+              </td>
+            </tr>
+            <tr>
+              <th>単価（必須）</th>
+              <td>
+                <input type="number" id="editUnitPrice" class="form-control" min="0" step="1">
+                <div id="errEditUnitPrice" class="field-error-text"></div>
+              </td>
+            </tr>
+            <tr>
+              <th>在庫数</th>
+              <td><input type="number" id="editStock" class="form-control" readonly></td>
+            </tr>
+            <tr>
+              <th>警告数量</th>
+              <td>
+                <input type="number" id="editWarningStock" class="form-control" min="0" step="1">
+                <div id="errEditWarningStock" class="field-error-text"></div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </form>
+    </div>
+
+    <!-- 左下操作ボタン群（閲覧時） -->
+    <div id="detailViewButtons" class="detail-bottom-actions">
+      <button type="button" id="startEditBtn" class="btn btn-primary admin-only-control">編集</button>
+      <button type="button" id="deleteProductBtn" class="btn btn-outline admin-only-control">削除</button>
+      <a href="{{ url_for('inventory') }}" id="backToListBtn" class="btn btn-outline">一覧に戻る</a>
+    </div>
+
+    <!-- 左下操作ボタン群（編集時） -->
+    <div id="detailEditButtons" class="detail-bottom-actions" style="display: none;">
+      <button type="button" id="saveEditBtn" class="btn btn-primary">保存</button>
+      <button type="button" id="cancelEditBtn" class="btn btn-outline">キャンセル</button>
+    </div>
+  </div>
+
+  <!-- 右カラム：在庫操作（入庫・出庫） -->
+  <div>
+    <div class="card-box">
+      <h2 class="section-heading">在庫操作</h2>
+      <div>
+        <label for="stockQuantityInput" class="form-label">数量</label>
+        <input type="number" id="stockQuantityInput" class="form-control" value="1" min="1" step="1">
+      </div>
+
+      <div id="stockOpButtons" class="stock-op-buttons">
+        <button type="button" id="stockInBtn" class="btn btn-primary admin-only-control">入庫</button>
+        <button type="button" id="stockOutBtn" class="btn btn-primary">出庫</button>
+      </div>
+    </div>
+
+    <!-- 在庫不足・数量不正エラー表示欄（図 SC-04B 準拠） -->
+    <div id="stockOpErrorAlert" class="alert-box alert-error" role="alert"></div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/detail.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% set active_menu = "deleted" %}
+{% block title %}削除済み商品 - 備品管理システム{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h1 class="page-title">削除済み商品</h1>
+</div>
+
+<!-- 検索条件エリア（図 SC-06A 準拠） -->
+<section class="search-box" aria-label="削除済み商品検索">
+  <form id="deletedSearchForm">
+    <div class="search-grid">
+      <div>
+        <label for="delProductCode" class="form-label">製品番号</label>
+        <input type="text" id="delProductCode" class="form-control" placeholder="製品番号を入力">
+      </div>
+      <div>
+        <label for="delMaker" class="form-label">メーカー</label>
+        <select id="delMaker" class="form-control">
+          <option value="">すべて</option>
+        </select>
+      </div>
+      <div>
+        <label for="delCategory" class="form-label">カテゴリー</label>
+        <select id="delCategory" class="form-control">
+          <option value="">すべて</option>
+        </select>
+      </div>
+      <div></div>
+
+      <div>
+        <label for="delProductName" class="form-label">商品名</label>
+        <input type="text" id="delProductName" class="form-control" placeholder="商品名を入力">
+      </div>
+      <div></div>
+      <div></div>
+      <div class="search-actions">
+        <button type="submit" class="btn btn-primary">検索</button>
+        <button type="button" id="clearDeletedSearchBtn" class="btn btn-outline">クリア</button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<!-- 0件・エラー通知欄（図 SC-06B 準拠） -->
+<div id="deletedAlert" class="alert-box alert-error" role="alert"></div>
+
+<!-- 削除済み商品テーブル -->
+<div class="table-wrapper">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th style="width: 14%;">管理番号</th>
+        <th style="width: 22%;">商品名</th>
+        <th style="width: 14%;">メーカー</th>
+        <th style="width: 15%;">カテゴリー</th>
+        <th style="width: 18%;">削除日時</th>
+        <th style="width: 17%;">操作</th>
+      </tr>
+    </thead>
+    <tbody id="deletedTableBody"></tbody>
+  </table>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/deleted.js') }}"></script>
+{% endblock %}

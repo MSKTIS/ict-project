@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% set active_menu = "inventory" %}
+{% block title %}在庫一覧 - 備品管理システム{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h1 class="page-title">在庫一覧</h1>
+</div>
+
+<!-- 検索条件エリア（薄い青背景・図 SC-02A 準拠） -->
+<section class="search-box" aria-label="商品検索">
+  <!-- ※バックエンド連携時はFlask GET /inventory または API /api/products へクエリ送信 -->
+  <form id="searchForm">
+    <div class="search-grid">
+      <div>
+        <label for="searchProductCode" class="form-label">製品番号</label>
+        <input type="text" id="searchProductCode" name="product_code" class="form-control" placeholder="例：BP-001">
+      </div>
+      <div>
+        <label for="searchMaker" class="form-label">メーカー</label>
+        <select id="searchMaker" name="maker" class="form-control">
+          <option value="">すべてのメーカー</option>
+        </select>
+      </div>
+      <div>
+        <label for="searchCategory" class="form-label">カテゴリー</label>
+        <select id="searchCategory" name="category" class="form-control">
+          <option value="">すべてのカテゴリー</option>
+        </select>
+      </div>
+      <div></div>
+
+      <div>
+        <label for="searchProductName" class="form-label">商品名</label>
+        <input type="text" id="searchProductName" name="name" class="form-control" placeholder="例：ボールペン">
+      </div>
+      <div>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="searchOutOfStockOnly" name="out_of_stock">
+          <span>在庫切れのみ</span>
+        </label>
+      </div>
+      <div></div>
+      <div class="search-actions">
+        <button type="submit" class="btn btn-primary">検索</button>
+        <button type="button" id="clearSearchBtn" class="btn btn-outline">クリア</button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<!-- 0件・取得失敗通知欄（図 SC-02B 準拠） -->
+<div id="inventoryAlert" class="alert-box alert-error" role="alert"></div>
+
+<!-- 件数・表示件数切替バー -->
+<div class="table-toolbar">
+  <div id="searchResultCount">検索結果：0件</div>
+  <div class="per-page-control">
+    <label for="perPageSelect">表示件数：</label>
+    <select id="perPageSelect">
+      <option value="10">10件</option>
+      <option value="20" selected>20件</option>
+      <option value="50">50件</option>
+      <option value="100">100件</option>
+    </select>
+  </div>
+</div>
+
+<!-- 商品一覧テーブル -->
+<div class="table-wrapper">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th class="sortable" data-sort="control_number" style="width: 12%;">管理番号<span class="sort-indicator">▲</span>
+        </th>
+        <th class="sortable" data-sort="maker" style="width: 12%;">メーカー<span class="sort-indicator"></span></th>
+        <th class="sortable" data-sort="name" style="width: 19%;">商品名<span class="sort-indicator"></span></th>
+        <th class="sortable" data-sort="product_code" style="width: 13%;">製品番号<span class="sort-indicator"></span></th>
+        <th class="sortable" data-sort="category" style="width: 13%;">カテゴリー<span class="sort-indicator"></span></th>
+        <th class="sortable" data-sort="unit_price" style="width: 11%;">単価<span class="sort-indicator"></span></th>
+        <th class="sortable" data-sort="stock" style="width: 10%;">在庫数<span class="sort-indicator"></span></th>
+        <th style="width: 10%;">操作</th>
+      </tr>
+    </thead>
+    <tbody id="inventoryTableBody" data-detail-url="{{ url_for('detail') }}"></tbody>
+  </table>
+</div>
+
+<!-- ページネーション -->
+<nav id="inventoryPagination" class="pagination" aria-label="ページ切替"></nav>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/inventory.js') }}"></script>
+{% endblock %}

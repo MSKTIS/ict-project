@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}備品管理システム{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+  <!-- 成功通知トースト（画面上部短時間表示） -->
+  <div id="globalToast" class="toast-notification" role="status"></div>
+
+  <div class="app-container">
+    <!-- 左側固定サイドバー（幅240px・濃紺・管理者と一般ユーザーで同一表示） -->
+    <aside class="sidebar">
+      <div class="sidebar-title">備品管理システム</div>
+      <ul class="sidebar-nav">
+        <li>
+          <a href="{{ url_for('inventory') }}" class="{% if active_menu == 'inventory' %}active{% endif %}">在庫一覧</a>
+        </li>
+        <li>
+          <a href="{{ url_for('register') }}" data-admin-only="true"
+            class="{% if active_menu == 'register' %}active{% endif %}">商品登録</a>
+        </li>
+        <li>
+          <a href="{{ url_for('history') }}" class="{% if active_menu == 'history' %}active{% endif %}">履歴</a>
+        </li>
+        <li>
+          <a href="{{ url_for('deleted') }}" data-admin-only="true"
+            class="{% if active_menu == 'deleted' %}active{% endif %}">削除済み商品</a>
+        </li>
+        <li>
+          <a href="{{ url_for('users') }}" data-admin-only="true"
+            class="{% if active_menu == 'users' %}active{% endif %}">ユーザー管理</a>
+        </li>
+      </ul>
+      <div class="sidebar-footer">
+        <a href="{{ url_for('login') }}" id="sidebarLogoutLink">ログアウト</a>
+      </div>
+    </aside>
+
+    <!-- 右側メイン領域 -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <!-- ※Flask本番連携時はセッションのログインユーザー情報を表示 -->
+        <span id="headerUserDisplay" class="user-status">
+          {% if current_user %}{{ '管理者' if current_user.role == 'admin' else '一般ユーザー' }}（{{ current_user.name }}）{% else
+          %}管理者（admin）{% endif %}
+        </span>
+      </header>
+
+      <main class="main-content">
+        <!-- 共通権限エラー通知欄 -->
+        <div id="globalPermissionAlert" class="alert-box alert-error" role="alert"></div>
+
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <!-- 共通確認モーダルダイアログ（中央表示） -->
+  <div id="commonConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="confirmModalTitle" class="modal-title">確認</h2>
+        <button type="button" id="confirmModalCloseBtn" class="modal-close-btn" aria-label="閉じる">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmModalMessage"></p>
+        <ul id="confirmModalDetails" class="confirm-summary-list"></ul>
+        <p id="confirmModalDangerNote" class="danger-note"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="confirmModalOkBtn" class="btn btn-primary">実行</button>
+        <button type="button" id="confirmModalCancelBtn" class="btn btn-outline">キャンセル</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+
+</html>
