@@ -1,7 +1,7 @@
 import mysql.connector
 from mysql.connector import pooling
 
-# コネクションプール
+# コネクションプール (database名を stationery_db に変更)
 pool = pooling.MySQLConnectionPool(
     pool_name="ict_pool",
     pool_size=10,
@@ -9,56 +9,9 @@ pool = pooling.MySQLConnectionPool(
     port=3306,
     user="ict_user",
     password="パスワード",
-    database="ict_project",
+    database="stationery_db",
     charset="utf8mb4",
 )
-
-
-# ==========================================
-# 0. テーブル自動作成 (初回起動時用)
-# ==========================================
-def init_db():
-  with pool.get_connection() as conn, conn.cursor() as cursor:
-    cursor.execute("""
-            CREATE TABLE IF NOT EXISTS stationery (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                management_code VARCHAR(20) NOT NULL UNIQUE,
-                maker_name VARCHAR(100),
-                name VARCHAR(100) NOT NULL,
-                product_code VARCHAR(50),
-                price INT NOT NULL,
-                stock INT NOT NULL DEFAULT 0,
-                warning_stock INT NOT NULL DEFAULT 5,
-                category VARCHAR(50),
-                deleted_at DATETIME DEFAULT NULL
-            );
-        """)
-    cursor.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                name VARCHAR(50) NOT NULL,
-                email VARCHAR(255) NOT NULL UNIQUE,
-                password VARCHAR(255) NOT NULL,
-                is_administrator TINYINT(1) NOT NULL DEFAULT 0,
-                is_active TINYINT(1) NOT NULL DEFAULT 1
-            );
-        """)
-    cursor.execute("""
-            CREATE TABLE IF NOT EXISTS history (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                item_id INT NOT NULL,
-                user_id INT NOT NULL,
-                operation VARCHAR(20) NOT NULL,
-                quantity INT NOT NULL DEFAULT 0,
-                before_stock INT NOT NULL DEFAULT 0,
-                after_stock INT NOT NULL DEFAULT 0,
-                detail_text TEXT,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (item_id) REFERENCES stationery(id),
-                FOREIGN KEY (user_id) REFERENCES users(id)
-            );
-        """)
-    conn.commit()
 
 
 # ==========================================
@@ -135,12 +88,12 @@ def updateStationery(item_id, val, user_id):
       cursor.execute(sql, (*val, item_id))
 
       detail = (
-          f"管理番号: {before['management_code']}→{val[0]}, "
-          f"メーカー: {before['maker_name'] or ''}→{val[1] or ''}, "
-          f"商品名: {before['name']}→{val[2]}, "
-          f"製品番号: {before['product_code'] or ''}→{val[3] or ''}, "
-          f"単価: {before['price']}→{val[4]}, "
-          f"警告数量: {before['warning_stock']}→{val[5]}"
+          f"管理番号: {before['management_code']} → {val[0]}\n"
+          f"メーカー: {before['maker_name'] or 'なし'} → {val[1] or 'なし'}\n"
+          f"商品名: {before['name']} → {val[2]}\n"
+          f"製品番号: {before['product_code'] or 'なし'} → {val[3] or 'なし'}\n"
+          f"単価: {before['price']}円 → {val[4]}円\n"
+          f"警告数量: {before['warning_stock']} → {val[5]}"
       )
       _insert_history(
           cursor,
@@ -160,7 +113,6 @@ def updateStationery(item_id, val, user_id):
 
 def updateStock(item_id, user_id, operation, quantity):
   """入出庫処理（在庫更新と履歴登録を同時実行）(SC-04)"""
-  # operation: '入庫' または '出庫'
   with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
     try:
       cursor.execute(
@@ -283,12 +235,12 @@ def restoreStationery(item_id, user_id):
 
 
 # ==========================================
-# 2. ユーザテーブル (users)
+# 2. ユーザテーブル (user ※単数形に変更)
 # ==========================================
 def getUserByEmail(email):
   """ログイン認証用 (SC-01)"""
   with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-    cursor.execute("SELECT * FROM users WHERE email = %s;", (email,))
+    cursor.execute("SELECT * FROM user WHERE email = %s;", (email,))
     return cursor.fetchone()
 
 
@@ -296,7 +248,7 @@ def getUsers():
   """ユーザー一覧取得 (SC-08)"""
   with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
     cursor.execute(
-        "SELECT id, name, email, is_administrator, is_active FROM users ORDER BY"
+        "SELECT id, name, email, is_administrator, is_active FROM user ORDER BY"
         " id ASC;"
     )
     return cursor.fetchall()
@@ -307,7 +259,7 @@ def setUser(val):
   # val: (name, email, hashed_password, is_administrator)
   with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
     sql = """
-            INSERT INTO users
+            INSERT INTO user
             (name, email, password, is_administrator, is_active)
             VALUES (%s, %s, %s, %s, 1);
         """
@@ -318,9 +270,7 @@ def setUser(val):
 def updateUser(user_id, name, email, is_administrator):
   """ユーザー情報・権限編集 (SC-08)"""
   with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-    sql = (
-        "UPDATE users SET name=%s, email=%s, is_administrator=%s WHERE id=%s;"
-    )
+    sql = "UPDATE user SET name=%s, email=%s, is_administrator=%s WHERE id=%s;"
     cursor.execute(sql, (name, email, is_administrator, user_id))
     conn.commit()
 
@@ -330,19 +280,19 @@ def updateUserStatus(user_id, is_active):
   with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
     if not is_active:
       cursor.execute(
-          "SELECT is_administrator FROM users WHERE id = %s;", (user_id,)
+          "SELECT is_administrator FROM user WHERE id = %s;", (user_id,)
       )
       target = cursor.fetchone()
       if target and target["is_administrator"]:
         cursor.execute(
-            "SELECT COUNT(*) AS cnt FROM users WHERE is_administrator = 1 AND"
+            "SELECT COUNT(*) AS cnt FROM user WHERE is_administrator = 1 AND"
             " is_active = 1;"
         )
         if cursor.fetchone()["cnt"] <= 1:
           raise ValueError("最後の有効な管理者は無効化できません")
 
     cursor.execute(
-        "UPDATE users SET is_active = %s WHERE id = %s;", (is_active, user_id)
+        "UPDATE user SET is_active = %s WHERE id = %s;", (is_active, user_id)
     )
     conn.commit()
 
@@ -351,7 +301,7 @@ def updateUserPassword(user_id, hashed_password):
   """パスワード再設定 (SC-08)"""
   with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
     cursor.execute(
-        "UPDATE users SET password = %s WHERE id = %s;",
+        "UPDATE user SET password = %s WHERE id = %s;",
         (hashed_password, user_id),
     )
     conn.commit()
@@ -398,7 +348,7 @@ def getHistory(user_id=None):
                    h.operation, h.quantity, h.before_stock, h.after_stock, u.name AS user_name
             FROM history h
             JOIN stationery s ON h.item_id = s.id
-            JOIN users u ON h.user_id = u.id
+            JOIN user u ON h.user_id = u.id
             WHERE h.operation IN ('入庫', '出庫')
         """
     params = []
@@ -419,7 +369,7 @@ def getOperationHistory():
                    s.management_code, s.name AS item_name, h.operation, h.detail_text
             FROM history h
             JOIN stationery s ON h.item_id = s.id
-            JOIN users u ON h.user_id = u.id
+            JOIN user u ON h.user_id = u.id
             ORDER BY h.created_at DESC;
         """
     cursor.execute(sql)
