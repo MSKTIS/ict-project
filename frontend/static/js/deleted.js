@@ -1,11 +1,8 @@
 /**
- * SC-06 削除済み商品画面 JavaScript
- * - 論理削除された商品の一覧表示（管理番号・商品名・メーカー・カテゴリー・削除日時・操作）
- * - 複合検索・クリア
- * - 復元（削除前の在庫数を保持して通常一覧へ戻す）
- * - 完全削除（確認ダイアログに取り消せない旨を明記・管理番号は再利用しない）
+ * 削除済み商品画面 JavaScript (Flask + MySQL 連携版)
  */
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  let deletedProductsList = [];
   let filterState = {
     productCode: '',
     maker: '',
@@ -19,10 +16,22 @@ document.addEventListener('DOMContentLoaded', () => {
   const inputName = document.getElementById('delProductName');
   const tbody = document.getElementById('deletedTableBody');
 
+  // 1. Flask (/api/stationery/deleted) から削除済み一覧を取得
+  async function loadDeletedProducts() {
+    try {
+      const res = await fetch('/api/stationery/deleted');
+      if (!res.ok) throw new Error('削除済み商品の取得に失敗しました。再読み込みしてください。');
+      deletedProductsList = await res.json();
+      populateFilterOptions();
+      renderDeletedTable();
+    } catch (err) {
+      InventoryCommon.showAlert('deletedAlert', err.message, 'error');
+    }
+  }
+
   function populateFilterOptions() {
-    const deletedList = InventoryCommon.getDeletedProducts();
-    const makers = [...new Set(deletedList.map(p => p.maker).filter(Boolean))];
-    const categories = [...new Set(deletedList.map(p => p.category).filter(Boolean))];
+    const makers = [...new Set(deletedProductsList.map(p => p.maker_name).filter(Boolean))];
+    const categories = [...new Set(deletedProductsList.map(p => p.category).filter(Boolean))];
 
     selectMaker.innerHTML = '<option value="">すべて</option>';
     makers.forEach(m => {
@@ -43,11 +52,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderDeletedTable() {
     InventoryCommon.hideAlert('deletedAlert');
-    const list = InventoryCommon.getDeletedProducts().filter(item => {
+    const list = deletedProductsList.filter(item => {
       if (filterState.productCode && !(item.product_code || '').toLowerCase().includes(filterState.productCode.toLowerCase())) {
         return false;
       }
-      if (filterState.maker && item.maker !== filterState.maker) {
+      if (filterState.maker && item.maker_name !== filterState.maker) {
         return false;
       }
       if (filterState.category && item.category !== filterState.category) {
@@ -69,11 +78,11 @@ document.addEventListener('DOMContentLoaded', () => {
     list.forEach(item => {
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td>${escapeHtml(item.control_number)}</td>
+        <td>${escapeHtml(item.management_code)}</td>
         <td>${escapeHtml(item.name)}</td>
-        <td>${escapeHtml(item.maker || '')}</td>
-        <td>${escapeHtml(item.category)}</td>
-        <td>${escapeHtml(item.deleted_at)}</td>
+        <td>${escapeHtml(item.maker_name || '')}</td>
+        <td>${escapeHtml(item.category || '')}</td>
+        <td>${escapeHtml(item.deleted_at || '')}</td>
         <td>
           <button type="button" class="btn-link restore-btn" data-id="${item.id}">復元</button> /
           <button type="button" class="btn-link-danger purge-btn" data-id="${item.id}">完全削除</button>
@@ -84,111 +93,84 @@ document.addEventListener('DOMContentLoaded', () => {
 
     tbody.querySelectorAll('.restore-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        const id = Number(btn.dataset.id);
-        confirmRestore(id);
+        confirmRestore(Number(btn.dataset.id));
       });
     });
 
     tbody.querySelectorAll('.purge-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        const id = Number(btn.dataset.id);
-        confirmPermanentDelete(id);
+        confirmPermanentDelete(Number(btn.dataset.id));
       });
     });
   }
 
+  // 2. 復元処理 (POST /api/stationery/<id>/restore)
   function confirmRestore(id) {
-    if (InventoryCommon.getRole() !== 'admin') {
-      InventoryCommon.showAlert('globalPermissionAlert', '権限がありません', 'error');
-      return;
-    }
-    const deletedList = InventoryCommon.getDeletedProducts();
-    const target = deletedList.find(p => p.id === id);
+    const target = deletedProductsList.find(p => p.id === id);
     if (!target) return;
 
     InventoryCommon.openConfirmModal({
       title: '商品の復元確認',
       message: '以下の商品を通常の在庫一覧に復元しますか？',
       details: [
-        `管理番号：${target.control_number}`,
+        `管理番号：${target.management_code}`,
         `商品名：${target.name}`,
         `復元時在庫数：${target.stock}`
       ],
       confirmText: '復元する',
-      onConfirm: () => {
-        // 管理番号重複チェック
-        const activeProducts = InventoryCommon.getProducts();
-        if (activeProducts.some(p => p.control_number === target.control_number)) {
-          InventoryCommon.showAlert('deletedAlert', `管理番号（${target.control_number}）が既存商品と重複しているため復元できません。`, 'error');
-          return;
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/stationery/${id}/restore`, {
+            method: 'POST'
+          });
+          const data = await res.json();
+
+          if (!res.ok) {
+            InventoryCommon.showAlert('deletedAlert', data.message || '復元できませんでした。', 'error');
+            return;
+          }
+
+          await loadDeletedProducts();
+          InventoryCommon.showToast(data.message || `商品を復元しました（${target.management_code}）`);
+        } catch (err) {
+          InventoryCommon.showAlert('deletedAlert', '通信エラーが発生しました', 'error');
         }
-
-        const { deleted_at, ...restoredItem } = target;
-        activeProducts.push(restoredItem);
-        InventoryCommon.saveProducts(activeProducts);
-
-        const nextDeleted = deletedList.filter(p => p.id !== id);
-        InventoryCommon.saveDeletedProducts(nextDeleted);
-
-        InventoryCommon.addHistory({
-          control_number: target.control_number,
-          product_code: target.product_code,
-          maker: target.maker,
-          category: target.category,
-          name: target.name,
-          action: '復元',
-          quantity: String(target.stock),
-          before_val: '削除済み',
-          after_val: '有効',
-          detail: `削除済みから復元（在庫数：${target.stock}）`
-        });
-
-        populateFilterOptions();
-        renderDeletedTable();
-        InventoryCommon.showToast(`商品を復元しました（${target.control_number}）`);
       }
     });
   }
 
+  // 3. 完全削除処理 (DELETE /api/stationery/<id>/purge)
   function confirmPermanentDelete(id) {
-    if (InventoryCommon.getRole() !== 'admin') {
-      InventoryCommon.showAlert('globalPermissionAlert', '権限がありません', 'error');
-      return;
-    }
-    const deletedList = InventoryCommon.getDeletedProducts();
-    const target = deletedList.find(p => p.id === id);
+    const target = deletedProductsList.find(p => p.id === id);
     if (!target) return;
 
     InventoryCommon.openConfirmModal({
       title: '商品の完全削除確認',
       message: '以下の商品を完全に削除しますか？',
       details: [
-        `管理番号：${target.control_number}`,
+        `管理番号：${target.management_code}`,
         `商品名：${target.name}`
       ],
       dangerNote: '※この操作は取り消せません。元に戻すことはできません。',
       confirmText: '完全削除する',
       confirmClass: 'btn-danger-outline',
-      onConfirm: () => {
-        const nextDeleted = deletedList.filter(p => p.id !== id);
-        InventoryCommon.saveDeletedProducts(nextDeleted);
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/stationery/${id}/purge`, {
+            method: 'DELETE'
+          });
+          const data = await res.json();
 
-        InventoryCommon.addHistory({
-          control_number: target.control_number,
-          product_code: target.product_code,
-          maker: target.maker,
-          category: target.category,
-          name: target.name,
-          action: '完全削除',
-          quantity: '—',
-          before_val: '削除済み',
-          after_val: '完全削除',
-          detail: '完全削除を実行（管理番号は再利用不可）'
-        });
+          if (!res.ok) {
+            InventoryCommon.showAlert('deletedAlert', data.message || '完全削除に失敗しました。', 'error');
+            return;
+          }
 
-        populateFilterOptions();
-        renderDeletedTable();
-        InventoryCommon.showToast(`商品を完全削除しました（${target.control_number}）`);
+          await loadDeletedProducts();
+          InventoryCommon.showToast(data.message || `商品を完全削除しました（${target.management_code}）`);
+        } catch (err) {
+          InventoryCommon.showAlert('deletedAlert', '通信エラーが発生しました', 'error');
+        }
       }
     });
   }
@@ -218,12 +200,5 @@ document.addEventListener('DOMContentLoaded', () => {
     renderDeletedTable();
   });
 
-  InventoryCommon.initLayout((role) => {
-    if (role !== 'admin') {
-      InventoryCommon.showAlert('globalPermissionAlert', '権限がありません（管理者専用画面です）', 'error');
-    }
-  });
-
-  populateFilterOptions();
-  renderDeletedTable();
+  await loadDeletedProducts();
 });
