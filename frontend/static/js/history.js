@@ -1,14 +1,10 @@
 /**
- * SC-05 履歴画面 JavaScript
- * - 入出庫履歴・商品操作履歴の統合表示
- * - 管理者：全履歴閲覧可／一般ユーザー：自分が実行した入出庫履歴のみ閲覧可
- * - 複合検索（製品番号・商品名：部分一致／メーカー・カテゴリー・操作種別：選択式）
- * - 30件／ページ固定のページネーション
- * - 行クリック時の変更前・変更後詳細モーダル表示
+ * 履歴画面 JavaScript (Flask + MySQL 連携版)
  */
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   const PER_PAGE = 30;
   let currentPage = 1;
+  let allHistoryData = [];
   let filterState = {
     productCode: '',
     maker: '',
@@ -25,10 +21,22 @@ document.addEventListener('DOMContentLoaded', () => {
   const tbody = document.getElementById('historyTableBody');
   const paginationEl = document.getElementById('historyPagination');
 
+  // 1. Flask (/api/history) から履歴一覧を取得
+  async function loadHistoryFromApi() {
+    try {
+      const res = await fetch('/api/history');
+      if (!res.ok) throw new Error('履歴の取得に失敗しました。再読み込みしてください。');
+      allHistoryData = await res.json();
+      populateFilterOptions();
+      renderHistory();
+    } catch (err) {
+      InventoryCommon.showAlert('historyAlert', err.message, 'error');
+    }
+  }
+
   function populateFilterOptions() {
-    const allHistory = InventoryCommon.getHistory();
-    const makers = [...new Set(allHistory.map(h => h.maker).filter(Boolean))];
-    const categories = [...new Set(allHistory.map(h => h.category).filter(Boolean))];
+    const makers = [...new Set(allHistoryData.map(h => h.maker).filter(Boolean))];
+    const categories = [...new Set(allHistoryData.map(h => h.category).filter(Boolean))];
 
     selectMaker.innerHTML = '<option value="">すべて</option>';
     makers.forEach(m => {
@@ -49,17 +57,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderHistory() {
     InventoryCommon.hideAlert('historyAlert');
-    const role = InventoryCommon.getRole();
-    const currentUser = InventoryCommon.getUserName();
-    let list = InventoryCommon.getHistory();
 
-    // 一般ユーザーは本人が実行した入出庫履歴のみ閲覧可能
-    if (role !== 'admin') {
-      list = list.filter(h => h.actor === currentUser && (h.action === '入庫' || h.action === '出庫'));
-    }
-
-    // 検索条件の適用
-    list = list.filter(item => {
+    // 検索条件の適用（権限絞り込みはサーバー側で完了済み）
+    const list = allHistoryData.filter(item => {
       if (filterState.productCode && !(item.product_code || '').toLowerCase().includes(filterState.productCode.toLowerCase())) {
         return false;
       }
@@ -94,6 +94,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     pageItems.forEach(item => {
+      const isStockOp = item.action === '入庫' || item.action === '出庫';
+      const qtyText = isStockOp ? String(item.quantity) : '—';
+      const beforeText = isStockOp ? String(item.before_val) : '—';
+      const afterText = isStockOp ? String(item.after_val) : '—';
+
       const tr = document.createElement('tr');
       tr.className = 'clickable-row';
       tr.title = 'クリックして操作詳細を表示';
@@ -102,13 +107,13 @@ document.addEventListener('DOMContentLoaded', () => {
         <td>${escapeHtml(item.control_number)}</td>
         <td>${escapeHtml(item.name)}</td>
         <td>${escapeHtml(item.action)}</td>
-        <td>${escapeHtml(item.quantity)}</td>
-        <td>${escapeHtml(item.before_val)}</td>
-        <td>${escapeHtml(item.after_val)}</td>
+        <td>${escapeHtml(qtyText)}</td>
+        <td>${escapeHtml(beforeText)}</td>
+        <td>${escapeHtml(afterText)}</td>
         <td>${escapeHtml(item.actor)}</td>
       `;
       tr.addEventListener('click', () => {
-        openHistoryDetailModal(item);
+        openHistoryDetailModal(item, qtyText, beforeText, afterText);
       });
       tbody.appendChild(tr);
     });
@@ -116,7 +121,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderPagination(totalPages);
   }
 
-  function openHistoryDetailModal(item) {
+  function openHistoryDetailModal(item, qtyText, beforeText, afterText) {
     document.getElementById('histDetailDatetime').textContent = item.datetime;
     document.getElementById('histDetailControlNumber').textContent = item.control_number;
     document.getElementById('histDetailProductCode').textContent = item.product_code || '—';
@@ -124,10 +129,14 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('histDetailCategory').textContent = item.category || '—';
     document.getElementById('histDetailName').textContent = item.name;
     document.getElementById('histDetailAction').textContent = item.action;
-    document.getElementById('histDetailQuantity').textContent = item.quantity;
-    document.getElementById('histDetailBeforeAfter').textContent = `${item.before_val} → ${item.after_val}`;
+    document.getElementById('histDetailQuantity').textContent = qtyText;
+    document.getElementById('histDetailBeforeAfter').textContent = `${beforeText} → ${afterText}`;
     document.getElementById('histDetailActor').textContent = item.actor;
-    document.getElementById('histDetailNote').textContent = item.detail || '—';
+
+    const noteEl = document.getElementById('histDetailNote');
+    noteEl.style.whiteSpace = 'pre-line'; // 改行(\n)を綺麗に表示
+    noteEl.textContent = item.detail || '—';
+
     document.getElementById('historyDetailModal').classList.add('show');
   }
 
@@ -197,11 +206,5 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('historyDetailModal').classList.remove('show');
   });
 
-  InventoryCommon.initLayout(() => {
-    currentPage = 1;
-    renderHistory();
-  });
-
-  populateFilterOptions();
-  renderHistory();
+  await loadHistoryFromApi();
 });
