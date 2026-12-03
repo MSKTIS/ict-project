@@ -282,9 +282,18 @@ def api_stock_history():
       None if session.get("is_administrator") else session["user_id"]
   )
   return jsonify(db.getHistory(target_user_id))
-
+@app.route("/api/history", methods=["GET"])
+@login_required
+def api_unified_history():
+  items = db.getAllUnifiedHistory(
+      user_id=session["user_id"],
+      is_admin=session.get("is_administrator", False),
+  )
+  return jsonify(items)
 
 @app.route("/api/history/operation", methods=["GET"])
 @admin_required
 def api_operation_history():
-  return jsonify(db
+  return jsonify(db.getOperationHistory())
+
+                
