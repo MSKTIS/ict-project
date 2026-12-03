@@ -1,11 +1,7 @@
 /**
- * SC-01 ログイン画面 JavaScript
- * - パスワード表示・非表示切替
- * - 入力チェックおよび認証処理（※バックエンド連携時はFlaskのPOST /loginへ送信）
+ * SC-01 ログイン画面 JavaScript (Flask + MySQL 連携版)
  */
 document.addEventListener('DOMContentLoaded', () => {
-  InventoryCommon.initSampleData();
-
   const form = document.getElementById('loginForm');
   const emailInput = document.getElementById('loginEmail');
   const passwordInput = document.getElementById('loginPassword');
@@ -18,40 +14,54 @@ document.addEventListener('DOMContentLoaded', () => {
     toggleBtn.textContent = isPassword ? '非表示' : '表示';
   });
 
-  // ログインフォーム送信
-  form.addEventListener('submit', (e) => {
-    // プレビュー動作確認用のフロントエンド仮認証処理
-    // ※Flask連携時は form の action="/login" method="post" で送信するか fetch で認証
-    if (form.dataset.previewMode === 'true') {
-      e.preventDefault();
-      InventoryCommon.hideAlert('loginErrorAlert');
-      InventoryCommon.clearFieldError('loginEmail', 'loginEmailError');
-      InventoryCommon.clearFieldError('loginPassword', 'loginPasswordError');
+  // ログインフォーム送信 (POST /api/login)
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    InventoryCommon.hideAlert('loginErrorAlert');
+    InventoryCommon.clearFieldError('loginEmail', 'loginEmailError');
+    InventoryCommon.clearFieldError('loginPassword', 'loginPasswordError');
 
-      const email = emailInput.value.trim();
-      const password = passwordInput.value;
-      let hasError = false;
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+    let hasError = false;
 
-      if (!email) {
-        InventoryCommon.setFieldError('loginEmail', 'loginEmailError', 'メールアドレスを入力してください。');
-        hasError = true;
-      }
-      if (!password) {
-        InventoryCommon.setFieldError('loginPassword', 'loginPasswordError', 'パスワードを入力してください。');
-        hasError = true;
-      }
-      if (hasError) return;
+    if (!email) {
+      InventoryCommon.setFieldError('loginEmail', 'loginEmailError', 'メールアドレスを入力してください。');
+      hasError = true;
+    }
+    if (!password) {
+      InventoryCommon.setFieldError('loginPassword', 'loginPasswordError', 'パスワードを入力してください。');
+      hasError = true;
+    }
+    if (hasError) return;
 
-      // サンプル認証判定（admin@example.com / user01@example.com）
-      if (email === 'admin@example.com' && password.length >= 4) {
-        InventoryCommon.setRoleAndUser('admin', 'admin');
-        window.location.href = 'inventory.html';
-      } else if (email === 'user01@example.com' && password.length >= 4) {
-        InventoryCommon.setRoleAndUser('user', 'user01');
-        window.location.href = 'inventory.html';
-      } else {
-        InventoryCommon.showAlert('loginErrorAlert', 'メールアドレスまたはパスワードが正しくありません。', 'error');
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        // 認証失敗または無効化アカウント（設計書 SC-01B）
+        InventoryCommon.showAlert(
+          'loginErrorAlert',
+          data.message || 'メールアドレスまたはパスワードが正しくありません。',
+          'error'
+        );
+        return;
       }
+
+      // ログイン成功時は在庫一覧 (SC-02) へ遷移
+      window.location.href = '/inventory';
+    } catch (err) {
+      InventoryCommon.showAlert(
+        'loginErrorAlert',
+        '通信エラーが発生しました。時間をおいて再度お試しください。',
+        'error'
+      );
     }
   });
 });
