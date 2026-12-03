@@ -1,51 +1,50 @@
 /**
- * SC-07 ユーザー管理・アカウント作成画面 JavaScript
- * - ユーザー一覧表示（ユーザー名・メールアドレス・権限・状態・操作）
- * - ユーザー追加ダイアログ（ユーザー名・メールアドレス・権限・初期パスワード）
- * - ユーザー編集ダイアログ（ユーザー名・メールアドレス・権限・状態・パスワード再設定）
- * - バリデーション（必須未入力、メール重複、パスワード半角英数字8文字以上、最後の有効な管理者の無効化禁止）
+ * ユーザー管理・アカウント作成画面 JavaScript (Flask + MySQL 連携版)
  */
 document.addEventListener('DOMContentLoaded', () => {
   const tbody = document.getElementById('usersTableBody');
   const addModal = document.getElementById('userAddModal');
   const editModal = document.getElementById('userEditModal');
+  let currentUsers = [];
 
-  function renderUsersTable() {
-    const users = InventoryCommon.getUsers();
-    tbody.innerHTML = '';
+  // 1. Flask (/api/users) から一覧を取得して描画
+  async function renderUsersTable() {
+    try {
+      const res = await fetch('/api/users');
+      if (!res.ok) throw new Error('ユーザー一覧の取得に失敗しました');
+      currentUsers = await res.json();
 
-    users.forEach(user => {
-      const tr = document.createElement('tr');
-      const roleText = user.role === 'admin' ? '管理者' : '一般ユーザー';
-      const statusText = user.active ? '有効' : '無効';
-      tr.innerHTML = `
-        <td>${escapeHtml(user.name)}</td>
-        <td>${escapeHtml(user.email)}</td>
-        <td>${roleText}</td>
-        <td>${statusText}</td>
-        <td><button type="button" class="btn-link edit-user-btn" data-id="${user.id}">編集</button></td>
-      `;
-      tbody.appendChild(tr);
-    });
-
-    tbody.querySelectorAll('.edit-user-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        openEditModal(Number(btn.dataset.id));
+      tbody.innerHTML = '';
+      currentUsers.forEach(user => {
+        const tr = document.createElement('tr');
+        const roleText = user.is_administrator ? '管理者' : '一般ユーザー';
+        const statusText = user.is_active ? '有効' : '無効';
+        tr.innerHTML = `
+          <td>${escapeHtml(user.name)}</td>
+          <td>${escapeHtml(user.email)}</td>
+          <td>${roleText}</td>
+          <td>${statusText}</td>
+          <td><button type="button" class="btn-link edit-user-btn" data-id="${user.id}">編集</button></td>
+        `;
+        tbody.appendChild(tr);
       });
-    });
+
+      tbody.querySelectorAll('.edit-user-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          openEditModal(Number(btn.dataset.id));
+        });
+      });
+    } catch (err) {
+      InventoryCommon.showAlert('usersPageErrorAlert', err.message, 'error');
+    }
   }
 
   function isValidPassword(pw) {
-    // 半角英数字8文字以上
     return /^[A-Za-z0-9]{8,}$/.test(pw);
   }
 
   // ユーザー追加モーダルを開く
   document.getElementById('openAddUserModalBtn').addEventListener('click', () => {
-    if (InventoryCommon.getRole() !== 'admin') {
-      InventoryCommon.showAlert('globalPermissionAlert', '権限がありません', 'error');
-      return;
-    }
     document.getElementById('userAddForm').reset();
     clearAddErrors();
     addModal.classList.add('show');
@@ -63,8 +62,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('closeAddUserModalBtn').addEventListener('click', () => addModal.classList.remove('show'));
   document.getElementById('cancelAddUserBtn').addEventListener('click', () => addModal.classList.remove('show'));
 
-  // ユーザー追加登録処理
-  document.getElementById('userAddForm').addEventListener('submit', (e) => {
+  // 2. ユーザー追加登録処理 (POST /api/users)
+  document.getElementById('userAddForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     clearAddErrors();
 
@@ -74,17 +73,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const password = document.getElementById('addUserPassword').value;
 
     let hasError = false;
-    const users = InventoryCommon.getUsers();
-
     if (!name) {
       InventoryCommon.setFieldError('addUserName', 'errAddUserName', 'ユーザー名を入力してください。');
       hasError = true;
     }
     if (!email) {
       InventoryCommon.setFieldError('addUserEmail', 'errAddUserEmail', 'メールアドレスを入力してください。');
-      hasError = true;
-    } else if (users.some(u => u.email.toLowerCase() === email.toLowerCase())) {
-      InventoryCommon.setFieldError('addUserEmail', 'errAddUserEmail', 'メールアドレスが既に登録されています。');
       hasError = true;
     }
     if (!role) {
@@ -98,37 +92,49 @@ document.addEventListener('DOMContentLoaded', () => {
       InventoryCommon.setFieldError('addUserPassword', 'errAddUserPassword', 'パスワードは半角英数字8文字以上で入力してください。');
       hasError = true;
     }
-
     if (hasError) return;
 
-    users.push({
-      id: Date.now(),
-      name,
-      email,
-      role,
-      active: true
-    });
-    InventoryCommon.saveUsers(users);
-    addModal.classList.remove('show');
-    renderUsersTable();
-    InventoryCommon.showToast(`ユーザーを追加しました（${name}）`);
+    try {
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          email,
+          is_administrator: role === 'admin',
+          password
+        })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        if (res.status === 409) {
+          InventoryCommon.setFieldError('addUserEmail', 'errAddUserEmail', data.message);
+        } else {
+          InventoryCommon.showAlert('usersPageErrorAlert', data.message, 'error');
+        }
+        return;
+      }
+
+      addModal.classList.remove('show');
+      await renderUsersTable();
+      InventoryCommon.showToast(`ユーザーを追加しました（${name}）`);
+    } catch (err) {
+      InventoryCommon.showAlert('usersPageErrorAlert', '通信エラーが発生しました', 'error');
+    }
   });
 
   // ユーザー編集モーダルを開く
   function openEditModal(userId) {
-    if (InventoryCommon.getRole() !== 'admin') {
-      InventoryCommon.showAlert('globalPermissionAlert', '権限がありません', 'error');
-      return;
-    }
-    const user = InventoryCommon.getUsers().find(u => u.id === userId);
+    const user = currentUsers.find(u => u.id === userId);
     if (!user) return;
 
     clearEditErrors();
     document.getElementById('editUserId').value = String(user.id);
     document.getElementById('editUserName').value = user.name;
     document.getElementById('editUserEmail').value = user.email;
-    document.getElementById('editUserRole').value = user.role;
-    document.getElementById('editUserStatus').value = user.active ? 'active' : 'inactive';
+    document.getElementById('editUserRole').value = user.is_administrator ? 'admin' : 'user';
+    document.getElementById('editUserStatus').value = user.is_active ? 'active' : 'inactive';
     document.getElementById('editUserNewPassword').value = '';
     editModal.classList.add('show');
   }
@@ -145,8 +151,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('closeEditUserModalBtn').addEventListener('click', () => editModal.classList.remove('show'));
   document.getElementById('cancelEditUserBtn').addEventListener('click', () => editModal.classList.remove('show'));
 
-  // ユーザー編集保存
-  document.getElementById('userEditForm').addEventListener('submit', (e) => {
+  // 3. ユーザー編集保存 (PUT /api/users/<id>, /status, /password)
+  document.getElementById('userEditForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     clearEditErrors();
     InventoryCommon.hideAlert('usersPageErrorAlert');
@@ -159,17 +165,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const newPassword = document.getElementById('editUserNewPassword').value;
 
     let hasError = false;
-    const users = InventoryCommon.getUsers();
-
     if (!name) {
       InventoryCommon.setFieldError('editUserName', 'errEditUserName', 'ユーザー名を入力してください。');
       hasError = true;
     }
     if (!email) {
       InventoryCommon.setFieldError('editUserEmail', 'errEditUserEmail', 'メールアドレスを入力してください。');
-      hasError = true;
-    } else if (users.some(u => u.id !== userId && u.email.toLowerCase() === email.toLowerCase())) {
-      InventoryCommon.setFieldError('editUserEmail', 'errEditUserEmail', 'メールアドレスが既に登録されています。');
       hasError = true;
     }
     if (newPassword && !isValidPassword(newPassword)) {
@@ -178,32 +179,51 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (hasError) return;
 
-    // 最後の有効な管理者の無効化・権限変更チェック
-    const activeAdmins = users.filter(u => u.role === 'admin' && u.active);
-    const targetUser = users.find(u => u.id === userId);
-    const wasActiveAdmin = targetUser && targetUser.role === 'admin' && targetUser.active;
-    const willBeActiveAdmin = role === 'admin' && isActive;
+    try {
+      // ① 基本情報・権限の更新
+      const resInfo = await fetch(`/api/users/${userId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, is_administrator: role === 'admin' })
+      });
+      if (!resInfo.ok) {
+        const d = await resInfo.json();
+        InventoryCommon.showAlert('editUserModalError', d.message, 'error');
+        return;
+      }
 
-    if (wasActiveAdmin && !willBeActiveAdmin && activeAdmins.length <= 1) {
-      InventoryCommon.showAlert('editUserModalError', '最後の有効な管理者は無効化できません。', 'error');
-      return;
+      // ② 有効/無効状態の更新
+      const resStatus = await fetch(`/api/users/${userId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: isActive })
+      });
+      if (!resStatus.ok) {
+        const d = await resStatus.json();
+        InventoryCommon.showAlert('editUserModalError', d.message, 'error');
+        return;
+      }
+
+      // ③ 新しいパスワードが入力されていれば再設定
+      if (newPassword) {
+        const resPw = await fetch(`/api/users/${userId}/password`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: newPassword })
+        });
+        if (!resPw.ok) {
+          const d = await resPw.json();
+          InventoryCommon.showAlert('editUserModalError', d.message, 'error');
+          return;
+        }
+      }
+
+      editModal.classList.remove('show');
+      await renderUsersTable();
+      InventoryCommon.showToast('ユーザー情報を更新しました');
+    } catch (err) {
+      InventoryCommon.showAlert('editUserModalError', '更新処理中に通信エラーが発生しました', 'error');
     }
-
-    const idx = users.findIndex(u => u.id === userId);
-    if (idx !== -1) {
-      users[idx] = {
-        ...users[idx],
-        name,
-        email,
-        role,
-        active: isActive
-      };
-      InventoryCommon.saveUsers(users);
-    }
-
-    editModal.classList.remove('show');
-    renderUsersTable();
-    InventoryCommon.showToast('ユーザー情報を更新しました');
   });
 
   function escapeHtml(str) {
@@ -212,12 +232,6 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;');
   }
-
-  InventoryCommon.initLayout((role) => {
-    if (role !== 'admin') {
-      InventoryCommon.showAlert('globalPermissionAlert', '権限がありません（管理者専用画面です）', 'error');
-    }
-  });
 
   renderUsersTable();
 });
