@@ -14,84 +14,413 @@ pool = pooling.MySQLConnectionPool(
 )
 
 
-# ---- 文房具テーブル ----
+# ==========================================
+# 0. テーブル自動作成 (初回起動時用)
+# ==========================================
+def init_db():
+  with pool.get_connection() as conn, conn.cursor() as cursor:
+    cursor.execute("""
+            CREATE TABLE IF NOT EXISTS stationery (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                management_code VARCHAR(20) NOT NULL UNIQUE,
+                maker_name VARCHAR(100),
+                name VARCHAR(100) NOT NULL,
+                product_code VARCHAR(50),
+                price INT NOT NULL,
+                stock INT NOT NULL DEFAULT 0,
+                warning_stock INT NOT NULL DEFAULT 5,
+                category VARCHAR(50),
+                deleted_at DATETIME DEFAULT NULL
+            );
+        """)
+    cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(50) NOT NULL,
+                email VARCHAR(255) NOT NULL UNIQUE,
+                password VARCHAR(255) NOT NULL,
+                is_administrator TINYINT(1) NOT NULL DEFAULT 0,
+                is_active TINYINT(1) NOT NULL DEFAULT 1
+            );
+        """)
+    cursor.execute("""
+            CREATE TABLE IF NOT EXISTS history (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                item_id INT NOT NULL,
+                user_id INT NOT NULL,
+                operation VARCHAR(20) NOT NULL,
+                quantity INT NOT NULL DEFAULT 0,
+                before_stock INT NOT NULL DEFAULT 0,
+                after_stock INT NOT NULL DEFAULT 0,
+                detail_text TEXT,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (item_id) REFERENCES stationery(id),
+                FOREIGN KEY (user_id) REFERENCES users(id)
+            );
+        """)
+    conn.commit()
+
+
+# ==========================================
+# 1. 文房具テーブル (stationery)
+# ==========================================
 def getStationery():
-    # コネクション確保、カーソル作成を行う
-    # with文で自動的に解放
-    with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-        cursor.execute("SELECT * FROM stationery;")
-        return cursor.fetchall()
-
-
-def setStationery(val):
-    with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-        sql = """
-            INSERT INTO stationery
-            (maker_name, name, product_code, price, stock, category)
-            VALUES (%s, %s, %s, %s, %s, %s)
+  """有効な在庫一覧取得 (SC-02)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    sql = """
+            SELECT id, management_code, maker_name, name, product_code,
+                   price, stock, warning_stock, category
+            FROM stationery
+            WHERE deleted_at IS NULL
+            ORDER BY management_code ASC;
         """
-        cursor.execute(sql, val)
-        conn.commit()
+    cursor.execute(sql)
+    return cursor.fetchall()
 
 
-def deleteStationery(item_id):
-    with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-        sql = """
-            UPDATE stationery
-            SET deleted_at = NOW()
-            WHERE id = %s
+def getStationeryById(item_id):
+  """商品詳細1件取得 (SC-04)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    cursor.execute("SELECT * FROM stationery WHERE id = %s;", (item_id,))
+    return cursor.fetchone()
+
+
+def getNextManagementCode():
+  """次の管理番号を提案 (SC-03: ST-0101から連番)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    cursor.execute("SELECT MAX(id) AS max_id FROM stationery;")
+    row = cursor.fetchone()
+    next_num = (row["max_id"] or 100) + 1
+    return f"ST-{next_num:04d}"
+
+
+def setStationery(val, user_id):
+  """商品新規登録 + 操作履歴記録 (SC-03)"""
+  # val: (management_code, maker_name, name, product_code, price, stock, warning_stock, category)
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    try:
+      sql = """
+                INSERT INTO stationery
+                (management_code, maker_name, name, product_code, price, stock, warning_stock, category)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+            """
+      cursor.execute(sql, val)
+      new_id = cursor.lastrowid
+
+      detail = f"新規登録: {val[0]} {val[2]} (初期在庫: {val[5]})"
+      _insert_history(
+          cursor, new_id, user_id, "新規登録", val[5], 0, val[5], detail
+      )
+      conn.commit()
+      return new_id
+    except Exception:
+      conn.rollback()
+      raise
+
+
+def updateStationery(item_id, val, user_id):
+  """商品情報編集 + 操作履歴記録 (SC-04)"""
+  # val: (management_code, maker_name, name, product_code, price, warning_stock, category)
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    try:
+      cursor.execute("SELECT * FROM stationery WHERE id = %s;", (item_id,))
+      before = cursor.fetchone()
+
+      sql = """
+                UPDATE stationery
+                SET management_code=%s, maker_name=%s, name=%s, product_code=%s,
+                    price=%s, warning_stock=%s, category=%s
+                WHERE id=%s AND deleted_at IS NULL;
+            """
+      cursor.execute(sql, (*val, item_id))
+
+      detail = (
+          f"管理番号: {before['management_code']}→{val[0]}, "
+          f"メーカー: {before['maker_name'] or ''}→{val[1] or ''}, "
+          f"商品名: {before['name']}→{val[2]}, "
+          f"製品番号: {before['product_code'] or ''}→{val[3] or ''}, "
+          f"単価: {before['price']}→{val[4]}, "
+          f"警告数量: {before['warning_stock']}→{val[5]}"
+      )
+      _insert_history(
+          cursor,
+          item_id,
+          user_id,
+          "商品編集",
+          0,
+          before["stock"],
+          before["stock"],
+          detail,
+      )
+      conn.commit()
+    except Exception:
+      conn.rollback()
+      raise
+
+
+def updateStock(item_id, user_id, operation, quantity):
+  """入出庫処理（在庫更新と履歴登録を同時実行）(SC-04)"""
+  # operation: '入庫' または '出庫'
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    try:
+      cursor.execute(
+          "SELECT stock FROM stationery WHERE id = %s AND deleted_at IS NULL FOR"
+          " UPDATE;",
+          (item_id,),
+      )
+      item = cursor.fetchone()
+      if not item:
+        raise ValueError("対象の商品が存在しません")
+
+      before_stock = item["stock"]
+      if operation == "出庫":
+        if before_stock < quantity:
+          raise ValueError("在庫数が不足しています")
+        after_stock = before_stock - quantity
+      elif operation == "入庫":
+        after_stock = before_stock + quantity
+      else:
+        raise ValueError("不正な操作種別です")
+
+      cursor.execute(
+          "UPDATE stationery SET stock = %s WHERE id = %s;",
+          (after_stock, item_id),
+      )
+      detail = f"{operation}: {quantity}個 ({before_stock} → {after_stock})"
+      _insert_history(
+          cursor,
+          item_id,
+          user_id,
+          operation,
+          quantity,
+          before_stock,
+          after_stock,
+          detail,
+      )
+      conn.commit()
+      return after_stock
+    except Exception:
+      conn.rollback()
+      raise
+
+
+def deleteStationery(item_id, user_id):
+  """論理削除 + 操作履歴記録 (SC-04)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    try:
+      cursor.execute(
+          "SELECT management_code, name, stock FROM stationery WHERE id = %s;",
+          (item_id,),
+      )
+      item = cursor.fetchone()
+      cursor.execute(
+          "UPDATE stationery SET deleted_at = NOW() WHERE id = %s;", (item_id,)
+      )
+      detail = f"削除: {item['management_code']} {item['name']}"
+      _insert_history(
+          cursor, item_id, user_id, "削除", 0, item["stock"], item["stock"], detail
+      )
+      conn.commit()
+    except Exception:
+      conn.rollback()
+      raise
+
+
+def getDeletedStationery():
+  """削除済み商品一覧（180日以内）取得 (SC-07)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    sql = """
+            SELECT id, management_code, name, maker_name, deleted_at
+            FROM stationery
+            WHERE deleted_at IS NOT NULL
+              AND deleted_at >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+            ORDER BY deleted_at DESC;
         """
-        cursor.execute(sql, (item_id,))
-        conn.commit()
+    cursor.execute(sql)
+    return cursor.fetchall()
 
 
-# ---- ユーザーテーブル ----
+def restoreStationery(item_id, user_id):
+  """削除済み商品の復元（重複チェック付き）(SC-07)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    try:
+      cursor.execute("SELECT * FROM stationery WHERE id = %s;", (item_id,))
+      target = cursor.fetchone()
+      if not target:
+        raise ValueError("対象の商品が見つかりません")
+
+      cursor.execute(
+          """
+                SELECT id FROM stationery
+                WHERE deleted_at IS NULL
+                  AND (management_code = %s OR name = %s);
+            """,
+          (target["management_code"], target["name"]),
+      )
+      if cursor.fetchone():
+        raise ValueError(
+            "復元できません。同じ商品が登録されていないか確認してください。"
+        )
+
+      cursor.execute(
+          "UPDATE stationery SET deleted_at = NULL WHERE id = %s;", (item_id,)
+      )
+      detail = f"復元: {target['management_code']} {target['name']}"
+      _insert_history(
+          cursor,
+          item_id,
+          user_id,
+          "復元",
+          0,
+          target["stock"],
+          target["stock"],
+          detail,
+      )
+      conn.commit()
+    except Exception:
+      conn.rollback()
+      raise
+
+
+# ==========================================
+# 2. ユーザテーブル (users)
+# ==========================================
+def getUserByEmail(email):
+  """ログイン認証用 (SC-01)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    cursor.execute("SELECT * FROM users WHERE email = %s;", (email,))
+    return cursor.fetchone()
+
+
 def getUsers():
-    with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-        cursor.execute("SELECT * FROM users;")
-        return cursor.fetchall()
+  """ユーザー一覧取得 (SC-08)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    cursor.execute(
+        "SELECT id, name, email, is_administrator, is_active FROM users ORDER BY"
+        " id ASC;"
+    )
+    return cursor.fetchall()
 
 
 def setUser(val):
-    with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-        sql = """
+  """ユーザー新規追加 (SC-08)"""
+  # val: (name, email, hashed_password, is_administrator)
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    sql = """
             INSERT INTO users
-            (name, email, password, is_administrator)
-            VALUES (%s, %s, %s, %s)
+            (name, email, password, is_administrator, is_active)
+            VALUES (%s, %s, %s, %s, 1);
         """
-        cursor.execute(sql, val)
-        conn.commit()
+    cursor.execute(sql, val)
+    conn.commit()
 
 
-def deleteUser(user_id):
-    with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-        sql = "DELETE FROM users WHERE id = %s"
-        cursor.execute(sql, (user_id,))
-        conn.commit()
+def updateUser(user_id, name, email, is_administrator):
+  """ユーザー情報・権限編集 (SC-08)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    sql = (
+        "UPDATE users SET name=%s, email=%s, is_administrator=%s WHERE id=%s;"
+    )
+    cursor.execute(sql, (name, email, is_administrator, user_id))
+    conn.commit()
 
 
-# ---- 履歴テーブル ----
-def getHistory():
-    with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-        cursor.execute("SELECT * FROM history;")
-        return cursor.fetchall()
+def updateUserStatus(user_id, is_active):
+  """ユーザーの有効/無効切替（最後の有効な管理者は無効化不可）(SC-08)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    if not is_active:
+      cursor.execute(
+          "SELECT is_administrator FROM users WHERE id = %s;", (user_id,)
+      )
+      target = cursor.fetchone()
+      if target and target["is_administrator"]:
+        cursor.execute(
+            "SELECT COUNT(*) AS cnt FROM users WHERE is_administrator = 1 AND"
+            " is_active = 1;"
+        )
+        if cursor.fetchone()["cnt"] <= 1:
+          raise ValueError("最後の有効な管理者は無効化できません")
+
+    cursor.execute(
+        "UPDATE users SET is_active = %s WHERE id = %s;", (is_active, user_id)
+    )
+    conn.commit()
 
 
-def setHistory(val):
-    with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-        sql = """
-            INSERT INTO history
-            (item_id, user_id, operation, quantity, created_at)
-            VALUES (%s, %s, %s, %s, NOW())
+def updateUserPassword(user_id, hashed_password):
+  """パスワード再設定 (SC-08)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    cursor.execute(
+        "UPDATE users SET password = %s WHERE id = %s;",
+        (hashed_password, user_id),
+    )
+    conn.commit()
+
+
+# ==========================================
+# 3. 履歴テーブル (history)
+# ==========================================
+def _insert_history(
+    cursor,
+    item_id,
+    user_id,
+    operation,
+    quantity,
+    before_stock,
+    after_stock,
+    detail_text=None,
+):
+  """内部用：履歴登録ヘルパー"""
+  sql = """
+        INSERT INTO history
+        (item_id, user_id, operation, quantity, before_stock, after_stock, detail_text, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, NOW());
+    """
+  cursor.execute(
+      sql,
+      (
+          item_id,
+          user_id,
+          operation,
+          quantity,
+          before_stock,
+          after_stock,
+          detail_text,
+      ),
+  )
+
+
+def getHistory(user_id=None):
+  """入出庫履歴取得（一般ユーザーは自分の履歴のみ）(SC-05)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    sql = """
+            SELECT h.id, h.created_at, s.management_code, s.name AS item_name,
+                   h.operation, h.quantity, h.before_stock, h.after_stock, u.name AS user_name
+            FROM history h
+            JOIN stationery s ON h.item_id = s.id
+            JOIN users u ON h.user_id = u.id
+            WHERE h.operation IN ('入庫', '出庫')
         """
+    params = []
+    if user_id is not None:
+      sql += " AND h.user_id = %s"
+      params.append(user_id)
+    sql += " ORDER BY h.created_at DESC;"
 
-        cursor.execute(sql, val)
-        conn.commit()
+    cursor.execute(sql, params)
+    return cursor.fetchall()
 
 
-def deleteHistory(his_id):
-    with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
-        sql = "DELETE FROM history WHERE id = %s"
-
-        cursor.execute(sql, (his_id,))
-        conn.commit()
+def getOperationHistory():
+  """全操作履歴取得（管理者専用）(SC-06)"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    sql = """
+            SELECT h.id, h.created_at, u.name AS user_name,
+                   s.management_code, s.name AS item_name, h.operation, h.detail_text
+            FROM history h
+            JOIN stationery s ON h.item_id = s.id
+            JOIN users u ON h.user_id = u.id
+            ORDER BY h.created_at DESC;
+        """
+    cursor.execute(sql)
+    return cursor.fetchall()
