@@ -374,3 +374,34 @@ def getOperationHistory():
         """
     cursor.execute(sql)
     return cursor.fetchall()
+
+
+def getAllUnifiedHistory(user_id=None, is_admin=False):
+  """履歴画面用：管理者は全履歴、一般ユーザーは自分の入出庫履歴のみ取得"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    sql = """
+            SELECT h.id,
+                   DATE_FORMAT(h.created_at, '%Y/%m/%d %H:%i') AS datetime,
+                   s.management_code AS control_number,
+                   s.product_code,
+                   s.maker_name AS maker,
+                   s.category,
+                   s.name,
+                   h.operation AS action,
+                   h.quantity,
+                   h.before_stock AS before_val,
+                   h.after_stock AS after_val,
+                   u.name AS actor,
+                   h.detail_text AS detail
+            FROM history h
+            JOIN stationery s ON h.item_id = s.id
+            JOIN user u ON h.user_id = u.id
+        """
+    params = []
+    if not is_admin:
+      sql += " WHERE h.user_id = %s AND h.operation IN ('入庫', '出庫')"
+      params.append(user_id)
+    sql += " ORDER BY h.created_at DESC;"
+
+    cursor.execute(sql, params)
+    return cursor.fetchall()
