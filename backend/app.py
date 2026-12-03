@@ -271,6 +271,15 @@ def api_restore_stationery(item_id):
   except ValueError as e:
     return jsonify({"message": str(e)}), 409
 
+@app.route("/api/stationery/<int:item_id>/purge", methods=["DELETE"])
+@admin_required
+def api_purge_stationery(item_id):
+  try:
+    db.purgeStationery(item_id, session["user_id"])
+    return jsonify({"message": "商品を完全削除しました"})
+  except ValueError as e:
+    return jsonify({"message": str(e)}), 404
+
 
 # ==========================================
 # 履歴 API (SC-05, SC-06)
