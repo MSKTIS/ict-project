@@ -156,8 +156,25 @@ def updateStock(item_id, user_id, operation, quantity):
       raise
 
 
-def deleteStationery(item_id, user_id):
-  """論理削除 + 操作履歴記録 (SC-04)"""
+def getDeletedStationery():
+  """削除済み商品一覧（180日以内・完全削除済みを除く）取得"""
+  with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+    sql = """
+            SELECT id, management_code, name, maker_name, product_code,
+                   category, stock,
+                   DATE_FORMAT(deleted_at, '%Y/%m/%d %H:%i') AS deleted_at
+            FROM stationery
+            WHERE deleted_at IS NOT NULL
+              AND deleted_at > '1970-01-02 00:00:00'
+              AND deleted_at >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+            ORDER BY deleted_at DESC;
+        """
+    cursor.execute(sql)
+    return cursor.fetchall()
+
+
+def purgeStationery(item_id, user_id):
+  """完全削除（復元一覧から永久非表示にし、管理番号再利用不可・履歴保持）"""
   with pool.get_connection() as conn, conn.cursor(dictionary=True) as cursor:
     try:
       cursor.execute(
@@ -165,12 +182,24 @@ def deleteStationery(item_id, user_id):
           (item_id,),
       )
       item = cursor.fetchone()
+      if not item:
+        raise ValueError("対象の商品が見つかりません")
+
       cursor.execute(
-          "UPDATE stationery SET deleted_at = NOW() WHERE id = %s;", (item_id,)
+          "UPDATE stationery SET deleted_at = '1970-01-01 00:00:00' WHERE id"
+          " = %s;",
+          (item_id,),
       )
-      detail = f"削除: {item['management_code']} {item['name']}"
+      detail = f"完全削除（管理番号再利用不可）: {item['management_code']} {item['name']}"
       _insert_history(
-          cursor, item_id, user_id, "削除", 0, item["stock"], item["stock"], detail
+          cursor,
+          item_id,
+          user_id,
+          "完全削除",
+          0,
+          item["stock"],
+          item["stock"],
+          detail,
       )
       conn.commit()
     except Exception:
