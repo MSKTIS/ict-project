@@ -1,29 +1,31 @@
 /**
- * SC-02 在庫一覧画面 JavaScript
- * - 複合検索（製品番号・商品名：部分一致／メーカー・カテゴリー：選択式／在庫切れのみ）
- * - 列見出しソート（初期は管理番号昇順）
- * - ページネーションおよび表示件数切替（10・20・50・100件、初期20件）
- * - 在庫数＜警告数量の薄赤行表示
- * - SC-04からの「一覧に戻る」時の検索・ソート・ページ状態復元
+ * SC-02 在庫一覧画面 JavaScript (Flask + MySQL 連携版)
  */
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  const STORAGE_KEY = 'inventory_search_state';
+  let allProducts = [];
+
   let state = {
     productCode: '',
     maker: '',
     category: '',
     name: '',
     outOfStockOnly: false,
-    sortKey: 'control_number',
+    sortKey: 'management_code',
     sortOrder: 'asc',
     perPage: 20,
     currentPage: 1
   };
 
   // 保存された検索・ページ状態の復元
-  const savedState = sessionStorage.getItem(InventoryCommon.STORAGE_KEYS.SEARCH_STATE);
+  const savedState = sessionStorage.getItem(STORAGE_KEY);
   if (savedState) {
     try {
       state = { ...state, ...JSON.parse(savedState) };
+      // 旧キー名が残っていた場合の互換補正
+      if (state.sortKey === 'control_number') state.sortKey = 'management_code';
+      if (state.sortKey === 'maker') state.sortKey = 'maker_name';
+      if (state.sortKey === 'unit_price') state.sortKey = 'price';
     } catch (_) {}
   }
 
@@ -37,10 +39,33 @@ document.addEventListener('DOMContentLoaded', () => {
   const resultCountEl = document.getElementById('searchResultCount');
   const paginationEl = document.getElementById('inventoryPagination');
 
+  // HTML側の data-sort 属性とDBカラム名のマッピング
+  function normalizeSortKey(key) {
+    const map = {
+      control_number: 'management_code',
+      maker: 'maker_name',
+      unit_price: 'price'
+    };
+    return map[key] || key;
+  }
+
+  // 1. Flask (/api/stationery) から商品一覧を取得
+  async function loadProductsFromApi() {
+    try {
+      const res = await fetch('/api/stationery');
+      if (!res.ok) throw new Error('検索結果を取得できませんでした。時間をおいて再度お試しください。');
+      allProducts = await res.json();
+      populateFilterOptions();
+      syncInputsFromState();
+      renderTable();
+    } catch (err) {
+      InventoryCommon.showAlert('inventoryAlert', err.message, 'error');
+    }
+  }
+
   function populateFilterOptions() {
-    const products = InventoryCommon.getProducts();
-    const makers = [...new Set(products.map(p => p.maker).filter(Boolean))];
-    const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
+    const makers = [...new Set(allProducts.map(p => p.maker_name).filter(Boolean))];
+    const categories = [...new Set(allProducts.map(p => p.category).filter(Boolean))];
 
     selectMaker.innerHTML = '<option value="">すべてのメーカー</option>';
     makers.forEach(m => {
@@ -69,19 +94,18 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function saveState() {
-    sessionStorage.setItem(InventoryCommon.STORAGE_KEYS.SEARCH_STATE, JSON.stringify(state));
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }
 
   function renderTable() {
     InventoryCommon.hideAlert('inventoryAlert');
-    const allProducts = InventoryCommon.getProducts();
 
     // AND条件での複合絞り込み
     let filtered = allProducts.filter(item => {
       if (state.productCode && !(item.product_code || '').toLowerCase().includes(state.productCode.toLowerCase())) {
         return false;
       }
-      if (state.maker && item.maker !== state.maker) {
+      if (state.maker && item.maker_name !== state.maker) {
         return false;
       }
       if (state.category && item.category !== state.category) {
@@ -100,7 +124,7 @@ document.addEventListener('DOMContentLoaded', () => {
     filtered.sort((a, b) => {
       let valA = a[state.sortKey] ?? '';
       let valB = b[state.sortKey] ?? '';
-      if (state.sortKey === 'unit_price' || state.sortKey === 'stock') {
+      if (state.sortKey === 'price' || state.sortKey === 'stock') {
         valA = Number(valA);
         valB = Number(valB);
       } else {
@@ -115,7 +139,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // ソートインジケータ更新
     document.querySelectorAll('.data-table th.sortable').forEach(th => {
       const indicator = th.querySelector('.sort-indicator');
-      if (th.dataset.sort === state.sortKey) {
+      if (!indicator) return;
+      const colKey = normalizeSortKey(th.dataset.sort);
+      if (colKey === state.sortKey) {
         indicator.textContent = state.sortOrder === 'asc' ? '▲' : '▼';
       } else {
         indicator.textContent = '';
@@ -141,23 +167,21 @@ document.addEventListener('DOMContentLoaded', () => {
     resultCountEl.style.display = 'block';
     resultCountEl.textContent = `検索結果：${totalCount}件`;
 
-    const detailBaseUrl = tbody.dataset.detailUrl || 'detail.html';
-
     pageItems.forEach(item => {
       const tr = document.createElement('tr');
-      if (Number(item.stock) < Number(item.warning_stock)) {
+      if (Number(item.stock) < Number(item.warning_stock ?? 5)) {
         tr.classList.add('row-warning');
       }
 
       tr.innerHTML = `
-        <td>${escapeHtml(item.control_number)}</td>
-        <td>${escapeHtml(item.maker || '')}</td>
+        <td>${escapeHtml(item.management_code)}</td>
+        <td>${escapeHtml(item.maker_name || '')}</td>
         <td>${escapeHtml(item.name)}</td>
         <td>${escapeHtml(item.product_code || '')}</td>
-        <td>${escapeHtml(item.category)}</td>
-        <td>${Number(item.unit_price).toLocaleString()}円</td>
+        <td>${escapeHtml(item.category || '')}</td>
+        <td>${Number(item.price).toLocaleString()}円</td>
         <td>${Number(item.stock)}</td>
-        <td><a href="${detailBaseUrl}?id=${item.id}" class="btn-link">詳細</a></td>
+        <td><a href="/stationery/${item.id}" class="btn-link">詳細</a></td>
       `;
       tbody.appendChild(tr);
     });
@@ -217,7 +241,7 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/"/g, '&quot;');
   }
 
-  // イベント登録
+  // 検索フォーム送信
   document.getElementById('searchForm').addEventListener('submit', (e) => {
     e.preventDefault();
     state.productCode = inputCode.value.trim();
@@ -230,6 +254,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTable();
   });
 
+  // 検索条件クリア
   document.getElementById('clearSearchBtn').addEventListener('click', () => {
     state.productCode = '';
     state.maker = '';
@@ -242,6 +267,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTable();
   });
 
+  // 表示件数切替
   selectPerPage.addEventListener('change', () => {
     state.perPage = parseInt(selectPerPage.value, 10) || 20;
     state.currentPage = 1;
@@ -249,9 +275,10 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTable();
   });
 
+  // 列見出しソート
   document.querySelectorAll('.data-table th.sortable').forEach(th => {
     th.addEventListener('click', () => {
-      const key = th.dataset.sort;
+      const key = normalizeSortKey(th.dataset.sort);
       if (state.sortKey === key) {
         state.sortOrder = state.sortOrder === 'asc' ? 'desc' : 'asc';
       } else {
@@ -263,11 +290,5 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  InventoryCommon.initLayout(() => {
-    renderTable();
-  });
-
-  populateFilterOptions();
-  syncInputsFromState();
-  renderTable();
+  await loadProductsFromApi();
 });
