@@ -4,13 +4,28 @@ import database as db
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-# frontendフォルダ内のtemplatesとstaticを指定
 app = Flask(
     __name__,
     template_folder="../frontend/templates",
     static_folder="../frontend/static",
 )
 app.secret_key = "your-secret-key-change-this"
+
+
+# ==========================================
+# 全テンプレート共通変数 (base.html の current_user 用)
+# ==========================================
+@app.context_processor
+def inject_current_user():
+  if "user_id" in session:
+    return {
+        "current_user": {
+            "id": session["user_id"],
+            "name": session.get("user_name", ""),
+            "role": "admin" if session.get("is_administrator") else "user",
+        }
+    }
+  return {"current_user": None}
 
 
 # ==========================================
@@ -23,7 +38,7 @@ def login_required(f):
     if "user_id" not in session:
       if request.path.startswith("/api/"):
         return jsonify({"message": "ログインが必要です"}), 401
-      return redirect(url_for("page_login"))
+      return redirect(url_for("login"))
     return f(*args, **kwargs)
 
   return decorated
@@ -36,80 +51,68 @@ def admin_required(f):
     if "user_id" not in session:
       if request.path.startswith("/api/"):
         return jsonify({"message": "ログインが必要です"}), 401
-      return redirect(url_for("page_login"))
+      return redirect(url_for("login"))
     if not session.get("is_administrator"):
       if request.path.startswith("/api/"):
         return jsonify({"message": "管理者権限がありません"}), 403
-      return redirect(url_for("page_inventory"))
+      return redirect(url_for("inventory"))
     return f(*args, **kwargs)
 
   return decorated
 
 
 # ==========================================
-# HTML画面ルーティング (SC-01 〜 SC-08)
+# HTML画面ルーティング (base.html の url_for と完全一致)
 # ==========================================
 @app.route("/")
 def index():
-  return redirect(
-      url_for("page_inventory" if "user_id" in session else "page_login")
-  )
+  return redirect(url_for("inventory" if "user_id" in session else "login"))
 
 
 @app.route("/login")
-def page_login():
-  return render_template("login.html")  # SC-01
+def login():
+  return render_template("login.html")
 
 
 @app.route("/inventory")
 @login_required
-def page_inventory():
-  return render_template("inventory.html", user=session)  # SC-02
+def inventory():
+  return render_template("inventory.html")
 
 
-@app.route("/stationery/new")
+@app.route("/register")
 @admin_required
-def page_new_stationery():
+def register():
   next_code = db.getNextManagementCode()
-  return render_template(
-      "stationery_new.html", user=session, next_code=next_code
-  )  # SC-03
+  return render_template("register.html", next_code=next_code)
 
 
 @app.route("/stationery/<int:item_id>")
 @login_required
-def page_detail_stationery(item_id):
-  return render_template(
-      "stationery_detail.html", user=session, item_id=item_id
-  )  # SC-04
+def detail(item_id):
+  return render_template("detail.html", item_id=item_id)
 
 
-@app.route("/history/stock")
+@app.route("/history")
 @login_required
-def page_stock_history():
-  return render_template("history_stock.html", user=session)  # SC-05
+def history():
+  return render_template("history.html")
 
 
-@app.route("/history/operation")
+@app.route("/deleted")
 @admin_required
-def page_operation_history():
-  return render_template("history_operation.html", user=session)  # SC-06
-
-
-@app.route("/stationery/deleted")
-@admin_required
-def page_deleted_stationery():
-  return render_template("stationery_deleted.html", user=session)  # SC-07
+def deleted():
+  return render_template("deleted.html")
 
 
 @app.route("/users")
 @admin_required
-def page_users():
-  return render_template("users.html", user=session)  # SC-08
+def users():
+  return render_template("users.html")
 
 
 # ==========================================
-# 認証 API (SC-01)
+# 認証 API
 # ==========================================
 @app.route("/api/login", methods=["POST"])
 def api_login():
@@ -141,7 +144,7 @@ def api_logout():
 
 
 # ==========================================
-# 文房具・在庫 API (SC-02, SC-03, SC-04, SC-07)
+# 文房具・在庫 API
 # ==========================================
 @app.route("/api/stationery", methods=["GET"])
 @login_required
@@ -186,7 +189,7 @@ def api_create_stationery():
     next_code = db.getNextManagementCode()
     return (
         jsonify({
-            "message": f"商品を登録しました ({mgmt_code})",
+            "message": f"商品を登録しました（{mgmt_code}）",
             "next_code": next_code,
         }),
         201,
@@ -271,6 +274,7 @@ def api_restore_stationery(item_id):
   except ValueError as e:
     return jsonify({"message": str(e)}), 409
 
+
 @app.route("/api/stationery/<int:item_id>/purge", methods=["DELETE"])
 @admin_required
 def api_purge_stationery(item_id):
@@ -282,15 +286,8 @@ def api_purge_stationery(item_id):
 
 
 # ==========================================
-# 履歴 API (SC-05, SC-06)
+# 履歴 API
 # ==========================================
-@app.route("/api/history/stock", methods=["GET"])
-@login_required
-def api_stock_history():
-  target_user_id = (
-      None if session.get("is_administrator") else session["user_id"]
-  )
-  return jsonify(db.getHistory(target_user_id))
 @app.route("/api/history", methods=["GET"])
 @login_required
 def api_unified_history():
@@ -300,9 +297,105 @@ def api_unified_history():
   )
   return jsonify(items)
 
+
+@app.route("/api/history/stock", methods=["GET"])
+@login_required
+def api_stock_history():
+  target_user_id = (
+      None if session.get("is_administrator") else session["user_id"]
+  )
+  return jsonify(db.getHistory(target_user_id))
+
+
 @app.route("/api/history/operation", methods=["GET"])
 @admin_required
 def api_operation_history():
   return jsonify(db.getOperationHistory())
 
-                
+
+# ==========================================
+# ユーザー管理 API
+# ==========================================
+@app.route("/api/users", methods=["GET"])
+@admin_required
+def api_get_users():
+  return jsonify(db.getUsers())
+
+
+@app.route("/api/users", methods=["POST"])
+@admin_required
+def api_create_user():
+  data = request.get_json() or {}
+  name = data.get("name", "").strip()
+  email = data.get("email", "").strip()
+  password = data.get("password", "")
+  is_admin = 1 if data.get("is_administrator") else 0
+
+  if not name or not email or not password:
+    return jsonify({"message": "必須項目を入力してください"}), 400
+  if not re.match(r"^[a-zA-Z0-9]{8,}$", password):
+    return (
+        jsonify({"message": "パスワードは半角英数字8文字以上で入力してください"}),
+        400,
+    )
+
+  try:
+    db.setUser((name, email, generate_password_hash(password), is_admin))
+    return jsonify({"message": "ユーザーを追加しました"}), 201
+  except Exception as e:
+    if "Duplicate entry" in str(e):
+      return (
+          jsonify({"message": "このメールアドレスは既に登録されています"}),
+          409,
+      )
+    return jsonify({"message": "ユーザー登録に失敗しました"}), 500
+
+
+@app.route("/api/users/<int:user_id>", methods=["PUT"])
+@admin_required
+def api_update_user(user_id):
+  data = request.get_json() or {}
+  try:
+    db.updateUser(
+        user_id,
+        data["name"].strip(),
+        data["email"].strip(),
+        1 if data.get("is_administrator") else 0,
+    )
+    return jsonify({"message": "ユーザー情報を更新しました"})
+  except Exception as e:
+    if "Duplicate entry" in str(e):
+      return (
+          jsonify({"message": "このメールアドレスは既に登録されています"}),
+          409,
+      )
+    return jsonify({"message": "更新に失敗しました"}), 400
+
+
+@app.route("/api/users/<int:user_id>/status", methods=["PUT"])
+@admin_required
+def api_toggle_user_status(user_id):
+  data = request.get_json() or {}
+  try:
+    db.updateUserStatus(user_id, 1 if data.get("is_active") else 0)
+    return jsonify({"message": "状態を変更しました"})
+  except ValueError as e:
+    return jsonify({"message": str(e)}), 400
+
+
+@app.route("/api/users/<int:user_id>/password", methods=["PUT"])
+@admin_required
+def api_reset_user_password(user_id):
+  data = request.get_json() or {}
+  password = data.get("password", "")
+  if not re.match(r"^[a-zA-Z0-9]{8,}$", password):
+    return (
+        jsonify({"message": "パスワードは半角英数字8文字以上で入力してください"}),
+        400,
+    )
+  db.updateUserPassword(user_id, generate_password_hash(password))
+  return jsonify({"message": "パスワードを再設定しました"})
+
+
+if __name__ == "__main__":
+  app.run(debug=True)
