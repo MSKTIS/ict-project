@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 
-<body>
+
+<body data-is-admin="{{ 'true' if current_user and current_user.role == 'admin' else 'false' }}">
   <!-- 成功通知トースト（画面上部短時間表示） -->
   <div id="globalToast" class="toast-notification" role="status"></div>
 
