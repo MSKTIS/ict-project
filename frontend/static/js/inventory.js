@@ -11,6 +11,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     category: '',
     name: '',
     outOfStockOnly: false,
+    lowStockOnly: false,
     sortKey: 'management_code',
     sortOrder: 'asc',
     perPage: 20,
@@ -34,6 +35,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const selectCategory = document.getElementById('searchCategory');
   const inputName = document.getElementById('searchProductName');
   const checkOutOnly = document.getElementById('searchOutOfStockOnly');
+  const checkLowOnly = document.getElementById('searchLowStockOnly');
   const selectPerPage = document.getElementById('perPageSelect');
   const tbody = document.getElementById('inventoryTableBody');
   const resultCountEl = document.getElementById('searchResultCount');
@@ -90,6 +92,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     selectCategory.value = state.category;
     inputName.value = state.name;
     checkOutOnly.checked = state.outOfStockOnly;
+    checkLowOnly.checked = state.lowStockOnly;
     selectPerPage.value = String(state.perPage);
   }
 
@@ -115,6 +118,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         return false;
       }
       if (state.outOfStockOnly && Number(item.stock) !== 0) {
+        return false;
+      }
+      if (state.lowStockOnly && Number(item.stock) > 5) { // ← 追加
         return false;
       }
       return true;
@@ -249,6 +255,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.category = selectCategory.value;
     state.name = inputName.value.trim();
     state.outOfStockOnly = checkOutOnly.checked;
+    state.lowStockOnly = checkLowOnly.checked;
     state.currentPage = 1;
     saveState();
     renderTable();
@@ -261,6 +268,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.category = '';
     state.name = '';
     state.outOfStockOnly = false;
+    state.lowStockOnly = false;
     state.currentPage = 1;
     syncInputsFromState();
     saveState();
