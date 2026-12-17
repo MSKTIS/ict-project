@@ -86,6 +86,19 @@
     <tbody id="inventoryTableBody" data-detail-url="{{ url_for('detail') }}"></tbody>
   </table>
 </div>
+<div>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="searchOutOfStockOnly" name="out_of_stock">
+          <span>在庫切れのみ</span>
+        </label>
+      </div>
+      <!-- ↓ 空の <div></div> を以下に書き換え -->
+      <div>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="searchLowStockOnly" name="low_stock">
+          <span>在庫5個以下のみ</span>
+        </label>
+      </div>
 
 <!-- ページネーション -->
 <nav id="inventoryPagination" class="pagination" aria-label="ページ切替"></nav>
